@@ -1,7 +1,7 @@
 // Radar Meteo – applicazione principale.
 import { SOURCES, KIND_LABEL, OM_START, OM_HIST_START, omEnd, omEndpoint } from './sources.js';
 import { Rating, RATE_INTERVAL } from './rating.js';
-import { safeFetch, store, el, clamp, floorTo, fmtAge, isoZ, MIN, HOUR, DAY } from './util.js';
+import { safeFetch, store, el, clamp, floorTo, fmtAge, isoZ, parseShareHash, LAYERS, MIN, HOUR, DAY } from './util.js';
 
 // GitHub Pages non può inviare frame-ancestors/X-Frame-Options (nel meta CSP è ignorato): niente iframe altrui.
 if (window.top !== window.self) {
@@ -17,6 +17,7 @@ const SPANS = [30, 3 * 60, 12 * 60, 36 * 60, 84 * 60, 15 * 1440];
 const STEPS = [0, 5, 10, 15, 30, 60, 180, 360, 1440];
 const SLIDER_STEP = 5;               // minuti
 const PREFS_KEY = 'radar-meteo.prefs.v1';
+const MY_POS = 'La mia posizione'; // etichetta del 📍: nei link non va, per non rivelare dove si trova chi condivide
 const $ = id => document.getElementById(id);
 const byId = Object.fromEntries(SOURCES.map(s => [s.id, s]));
 byId.openmeteo.fetch = omFetch; // la sonda rispetta la pausa dopo un 429
@@ -32,7 +33,10 @@ const prefs = (() => {
     place: typeof p.place === 'string' ? p.place.slice(0, 120) : 'Torino, Piemonte, Italia',
     opacity: clamp(num(p.opacity, 0.8), 0.1, 1),
     basemap: ['dark', 'osm'].includes(p.basemap) ? p.basemap : 'light',
-    layer: ['wind', 'uv', 'temp'].includes(p.layer) ? p.layer : 'precip',
+    layer: LAYERS.includes(p.layer) ? p.layer : 'precip',
+    // Posizione del luogo cercato (il punto rosso): distinta dal centro, che cambia a ogni spostamento.
+    mark: Array.isArray(p.mark) && p.mark.length === 2 && p.mark.every(Number.isFinite)
+      ? [clamp(p.mark[0], -85, 85), clamp(p.mark[1], -180, 180)] : null,
     mode: typeof p.mode === 'string' && (p.mode === 'auto' || byId[p.mode]) ? p.mode : 'auto',
     span: Math.round(clamp(num(p.span, SPANS.at(-1)), SPANS[0], SPANS.at(-1))),
     step: STEPS.includes(p.step) ? p.step : 0,
@@ -44,21 +48,20 @@ const prefs = (() => {
 })();
 const savePrefs = () => store.set(PREFS_KEY, prefs);
 
-// Link condivisibile: #ll=lat,lon&z=zoom&l=dato&p=luogo&t=minuti UTC. Viene da fuori: solo numeri
-// limitati e valori ammessi, il luogo è mostrato solo come testo.
+// Link condivisibile (vedi parseShareHash): dati non fidati, già limitati e validati.
 const sharedTime = (() => {
-  try {
-    const q = new URLSearchParams(location.hash.slice(1));
-    const [lat, lon] = (q.get('ll') || '').split(',').map(Number);
-    if (Number.isFinite(lat) && Number.isFinite(lon)) { prefs.lat = clamp(lat, -85, 85); prefs.lon = clamp(lon, -180, 180); }
-    const z = q.has('z') ? Number(q.get('z')) : NaN;
-    if (Number.isInteger(z)) prefs.zoom = clamp(z, 2, 14);
-    if (['precip', 'wind', 'uv', 'temp'].includes(q.get('l'))) prefs.layer = q.get('l');
-    if (q.get('p')) prefs.place = q.get('p').slice(0, 120);
-    const t = q.has('t') ? Number(q.get('t')) : NaN;
-    return Number.isInteger(t) ? t * MIN : null;
-  } catch { return null; }
+  let h;
+  try { h = parseShareHash(location.hash); } catch { return null; }
+  if (h.ll) {
+    [prefs.lat, prefs.lon] = h.ll;
+    prefs.mark = h.mark || h.ll; // link senza luogo (📍 o vecchi link): il punto va sul centro
+    prefs.place = h.place || '';
+  }
+  if (h.zoom != null) prefs.zoom = h.zoom;
+  if (h.layer) prefs.layer = h.layer;
+  return h.t ?? null;
 })();
+prefs.mark ||= [prefs.lat, prefs.lon];
 window.addEventListener('hashchange', () => location.reload()); // link incollato in una scheda già aperta
 
 // ------------------------------------------------------------------ mappa
@@ -87,7 +90,7 @@ function setBasemap(kind) {
 }
 setBasemap(prefs.basemap);
 
-const placeMarker = L.circleMarker([prefs.lat, prefs.lon], {
+const placeMarker = L.circleMarker(prefs.mark, {
   radius: 6, color: '#fff', weight: 2, fillColor: '#ef4444', fillOpacity: 1, pane: 'labels',
 }).addTo(map);
 
@@ -368,7 +371,6 @@ class ModelGrid {
     const dt = q15 ? 15 * MIN : HOUR;
     this.data = { id: ++this.seq, s, n, w, e, yN, yS, wrap, zoom: z, nx, ny, t0, dt, len: times.length, values, slices: new Map() };
     this.cache = [this.data, ...this.cache].slice(0, 4);
-    if (this.renders.size > 150) this.renders.clear();
     return this.data;
   }
   // Valore della variabile corrente per l'ora [ft, ft+1h].
@@ -402,6 +404,8 @@ class ModelGrid {
     if (arrows) for (let k = 0; k < copies; k++) drawWindArrows(bctx, d, idx, cell, k * d.nx * cell);
     const off = d.wrap ? 360 : 0;
     const out = { key, idx, url: big.toDataURL('image/png'), bounds: L.latLngBounds([d.s, d.w - off + k], [d.n, d.e + off + k]) };
+    // Ogni immagine è un PNG in data URL di qualche centinaio di KB: se ne tengono poche (le più vecchie escono).
+    if (this.renders.size >= 40) this.renders.delete(this.renders.keys().next().value);
     this.renders.set(key, out);
     return out;
   }
@@ -713,7 +717,9 @@ function writeHash(now = false) {
   clearTimeout(hashTimer);
   const write = () => {
     const c = map.getCenter();
-    const q = new URLSearchParams({ ll: `${c.lat.toFixed(4)},${wrapLon(c.lng).toFixed(4)}`, z: map.getZoom(), l: prefs.layer, p: prefs.place });
+    // 3 decimali ≈ 100 m: basta per la vista e non rivela un indirizzo preciso.
+    const q = new URLSearchParams({ ll: `${c.lat.toFixed(3)},${wrapLon(c.lng).toFixed(3)}`, z: map.getZoom(), l: prefs.layer });
+    if (prefs.place && prefs.place !== MY_POS) { q.set('m', prefs.mark.map(v => v.toFixed(3)).join(',')); q.set('p', prefs.place); }
     if (!state.live) q.set('t', String(Math.round(state.t / MIN)));
     try { history.replaceState(null, '', '#' + q); } catch { /* il browser limita la frequenza */ }
   };
@@ -795,6 +801,7 @@ function renderTimeLabel() {
   $('time-rel').textContent = Math.abs(d) < 3 * MIN ? 'adesso' : d < 0 ? `${fmtAgo(-d)} fa` : `tra ${fmtAge(d)}`;
   $('time-main').title = 'UTC: ' + isoZ(state.t);
   $('slider').value = String(Math.round((state.t - state.center) / MIN / SLIDER_STEP) * SLIDER_STEP);
+  $('slider').setAttribute('aria-valuetext', $('time-main').textContent);
   $('btn-live').classList.toggle('active', state.live);
   const gi = $('goto-time');
   if (document.activeElement !== gi) gi.value = toLocalInput(state.t);
@@ -878,12 +885,13 @@ function renderConditions(box, p) {
 // Pioggia in arrivo (o che smette) al centro nelle prossime 3 h, dalla serie del modello a 15 min.
 const RAIN_ON = 0.2, RAIN_OFF = 0.1; // mm/h, con isteresi per non oscillare
 function rainOutlook(now = Date.now()) {
-  if (!point || point.dt > 15 * MIN) return null;
-  const cur = pointValueAt(now, 'precipitation');
+  const ser = rainNow || point; // con gli avvisi attivi una serie propria, valida anche se la timeline è nel passato
+  if (!ser || ser.dt > 15 * MIN) return null;
+  const cur = pointValueAt(now, 'precipitation', ser);
   if (cur == null) return null;
   const raining = cur >= RAIN_ON;
   for (let t = floorTo(now, 15) + 15 * MIN; t <= now + 3 * HOUR; t += 15 * MIN) {
-    const v = pointValueAt(t, 'precipitation');
+    const v = pointValueAt(t, 'precipitation', ser);
     if (v == null) return null;
     if (raining ? v < RAIN_OFF : v >= RAIN_ON) return { raining, at: t, v };
   }
@@ -895,6 +903,23 @@ function rainText(o) {
 }
 // Notifica locale (nessun server push) quando la pioggia è prevista entro 30 min; una sola per evento.
 let notifiedAt = null;
+// Prossime ore di pioggia al centro, a 15 min, indipendenti dalla finestra della timeline (solo con gli avvisi attivi).
+let rainNow = null;
+async function fetchRainNow() {
+  const c = map.getCenter();
+  if (!prefs.notify || (rainNow && Date.now() - rainNow.at < 15 * MIN && map.distance([rainNow.lat, rainNow.lon], c) < 5000)) return checkRainNotify();
+  try {
+    const { body } = await omFetch(`https://api.open-meteo.com/v1/forecast?latitude=${c.lat.toFixed(3)}&longitude=${wrapLon(c.lng).toFixed(3)}` +
+      '&minutely_15=precipitation&past_minutely_15=4&forecast_minutely_15=24&timezone=GMT&models=best_match');
+    const times = body?.minutely_15?.time, vals = body?.minutely_15?.precipitation;
+    if (!Array.isArray(times) || !times.length || !Array.isArray(vals)) throw new Error('dati mancanti');
+    // mm per quarto d'ora → mm/h, come la serie puntuale
+    rainNow = { lat: c.lat, lon: c.lng, at: Date.now(), t0: Date.parse(times[0] + 'Z'), dt: 15 * MIN,
+      series: { precipitation: vals.map(v => (Number.isFinite(v) ? v * 4 : NaN)) } };
+  } catch { /* si riprova al prossimo minuto; intanto vale la serie della timeline */ }
+  checkRainNotify();
+  renderSourceInfo();
+}
 async function checkRainNotify() {
   if (!prefs.notify || !('Notification' in window) || Notification.permission !== 'granted') return;
   const o = rainOutlook();
@@ -1124,10 +1149,10 @@ async function fetchPoint() {
   renderSourceInfo();
 }
 // Precipitazione: somma dell'ora successiva a t; le altre variabili: valore istantaneo all'ora di t.
-function pointValueAt(t, param) {
-  if (!point) return null;
-  const i = Math.round((floorTo(t, point.dt / MIN) - point.t0) / point.dt) + (param === 'precipitation' ? 1 : 0);
-  const v = point.series[param]?.[i];
+function pointValueAt(t, param, ser = point) {
+  if (!ser) return null;
+  const i = Math.round((floorTo(t, ser.dt / MIN) - ser.t0) / ser.dt) + (param === 'precipitation' ? 1 : 0);
+  const v = ser.series[param]?.[i];
   return Number.isFinite(v) ? v : null;
 }
 
@@ -1380,6 +1405,7 @@ function play(on) {
   state.playing = on;
   $('btn-play').textContent = on ? '❚❚' : '▶';
   $('btn-play').title = on ? 'Pausa (spazio)' : 'Riproduci (spazio)';
+  $('btn-play').setAttribute('aria-label', on ? 'Pausa' : 'Riproduci');
   clearInterval(playTimer);
   frames.setMax(on ? 8 : 3);
   if (!on) return;
@@ -1395,8 +1421,9 @@ function play(on) {
 function stopLoop() { state.loop = null; $('btn-loop').classList.remove('active'); }
 
 // ------------------------------------------------------------------ ricerca luoghi
+let searchSeq = 0;
 async function search(q) {
-  const list = $('search-results');
+  const list = $('search-results'), seq = ++searchSeq;
   list.replaceChildren();
   q = q.trim().slice(0, 100);
   if (q.length < 2) { list.hidden = true; return; }
@@ -1404,6 +1431,7 @@ async function search(q) {
   list.append(el('li', { class: 'muted', text: 'Ricerca…' }));
   try {
     const { body } = await safeFetch(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(q)}&count=8&language=it&format=json`);
+    if (seq !== searchSeq) return; // nel frattempo è partita una ricerca più recente
     list.replaceChildren();
     const res = Array.isArray(body?.results) ? body.results : [];
     if (!res.length) list.append(el('li', { class: 'muted', text: 'Nessun risultato' }));
@@ -1417,13 +1445,14 @@ async function search(q) {
       list.append(li);
     }
   } catch (e) {
-    list.replaceChildren(el('li', { class: 'muted', text: 'Errore di ricerca: ' + e.message }));
+    if (seq === searchSeq) list.replaceChildren(el('li', { class: 'muted', text: 'Errore di ricerca: ' + e.message }));
   }
 }
 
 function goTo(lat, lon, label, zoom) {
   map.setView([lat, lon], zoom ?? Math.max(map.getZoom(), 8));
   placeMarker.setLatLng([lat, lon]);
+  prefs.mark = [lat, lon];
   prefs.place = label;
   $('place').textContent = label;
   savePrefs();
@@ -1541,9 +1570,9 @@ function bindUI() {
   const bell = $('btn-notify');
   bell.classList.toggle('active', prefs.notify);
   bell.addEventListener('click', async () => {
-    if (prefs.notify) { prefs.notify = false; }
+    if (prefs.notify) { prefs.notify = false; rainNow = null; }
     else if (!('Notification' in window)) { setMapNote('Notifiche non supportate da questo browser'); return; }
-    else if (await Notification.requestPermission() === 'granted') { prefs.notify = true; notifiedAt = null; checkRainNotify(); }
+    else if (await Notification.requestPermission() === 'granted') { prefs.notify = true; notifiedAt = null; fetchRainNow(); }
     else { setMapNote('Notifiche bloccate: abilitale nelle impostazioni del browser'); return; }
     savePrefs(); bell.classList.toggle('active', prefs.notify);
   });
@@ -1551,7 +1580,7 @@ function bindUI() {
   $('btn-locate').addEventListener('click', () => {
     if (!navigator.geolocation) return setMapNote('Geolocalizzazione non disponibile');
     navigator.geolocation.getCurrentPosition(
-      p => goTo(p.coords.latitude, p.coords.longitude, 'La mia posizione', 9),
+      p => goTo(p.coords.latitude, p.coords.longitude, MY_POS, 9),
       e => setMapNote('Posizione non disponibile: ' + e.message),
       { enableHighAccuracy: false, timeout: 10000, maximumAge: 300000 });
   });
@@ -1561,7 +1590,7 @@ function bindUI() {
   const setMenu = open => { settings.classList.toggle('open', open); menu.setAttribute('aria-expanded', String(open)); menu.classList.toggle('active', open); };
   menu.addEventListener('click', e => { e.stopPropagation(); setMenu(!settings.classList.contains('open')); });
   document.addEventListener('click', e => { if (!e.target.closest('#settings, #btn-menu')) setMenu(false); });
-  document.addEventListener('keydown', e => { if (e.key === 'Escape') setMenu(false); });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') { setMenu(false); $('ratings').hidden = true; } });
   $('btn-ratings').addEventListener('click', () => setMenu(false));
   $('btn-share').addEventListener('click', () => setMenu(false));
   $('btn-notify').addEventListener('click', () => setMenu(false));
@@ -1579,7 +1608,7 @@ function bindUI() {
   });
 
   document.addEventListener('keydown', e => {
-    if (e.target.matches('input[type=search], input[type=text], input[type=datetime-local], select')) return;
+    if (e.target.closest('input:not(#slider), select, textarea, a')) return; // i controlli usano i propri tasti
     if (e.key === 'ArrowLeft') { e.preventDefault(); e.shiftKey ? setTime(state.t - HOUR) : step(-1); }
     else if (e.key === 'ArrowRight') { e.preventDefault(); e.shiftKey ? setTime(state.t + HOUR) : step(1); }
     else if (e.key === ' ' && !e.target.matches('button')) { e.preventDefault(); play(!state.playing); }
@@ -1591,6 +1620,7 @@ function bindUI() {
     const c = map.getCenter();
     prefs.lat = c.lat; prefs.lon = ((c.lng + 540) % 360) - 180; prefs.zoom = map.getZoom(); savePrefs();
     schedulePointFetch();
+    fetchRainNow();
     timelineLegend();
     if (!$('ratings').hidden) renderRatings();
     scheduleUpdate();
@@ -1609,7 +1639,7 @@ function reanchor() {
   updateGotoRange();
   if (state.live) state.t = latestObservation();
   scheduleUpdate();
-  checkRainNotify();
+  fetchRainNow();
 }
 
 bindUI();
@@ -1628,6 +1658,7 @@ window.addEventListener('offline', () => setMapNote('Sei offline: i dati meteo n
 window.addEventListener('online', () => { setMapNote(null); scheduleUpdate(); schedulePointFetch(); });
 setInterval(reanchor, MIN);
 schedulePointFetch();
+fetchRainNow();
 timelineLegend();
 drawTimeline();
 setMapNote('Valutazione delle fonti in corso…');

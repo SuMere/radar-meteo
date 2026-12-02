@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="it">
+<head><meta charset="utf-8"><title>Radar Meteo – test</title></head>
+<body>
+<pre id="out">in corso…</pre>
+<!-- Apri via server (es. python3 -m http.server dalla radice): verde = tutto ok. -->
+<script type="module">
+import { parseShareHash, MIN } from '../js/util.js';
+import { omEndpoint, OM_HIST_START } from '../js/sources.js';
+
+const fails = [];
+const eq = (name, got, want) => {
+  if (JSON.stringify(got) !== JSON.stringify(want)) fails.push(`${name}: ${JSON.stringify(got)} ≠ ${JSON.stringify(want)}`);
+};
+
+// Link condivisibile: dati non fidati
+eq('valido', parseShareHash('#ll=45.07,7.687&m=45,7&z=9&l=wind&p=Torino&t=100'),
+  { ll: [45.07, 7.687], mark: [45, 7], zoom: 9, layer: 'wind', place: 'Torino', t: 100 * MIN });
+eq('limiti', parseShareHash('#ll=999,-999&z=99'), { ll: [85, -180], mark: null, zoom: 14 });
+eq('vuoti', parseShareHash('#ll=,&m=&z=&t='), { ll: null, mark: null });
+eq('spazzatura', parseShareHash('#ll=a,b&m=1,2,3&z=1.5&l=<script>&t=1e400'), { ll: null, mark: null });
+eq('luogo lungo', parseShareHash('#p=' + 'x'.repeat(500)).place.length, 120);
+eq('hash vuoto', parseShareHash(''), { ll: null, mark: null });
+
+// Archivio Open-Meteo per epoca
+const now = Date.UTC(2026, 11, 2);
+eq('forecast', omEndpoint(now - 10 * 86400e3, now).kind, 'forecast');
+eq('historical', omEndpoint(OM_HIST_START, now).kind, 'historical');
+eq('era5', omEndpoint(OM_HIST_START - 1, now).kind, 'era5');
+
+const out = document.getElementById('out');
+out.textContent = fails.length ? 'FAIL\n' + fails.join('\n') : 'OK – tutti i test passati';
+out.style.cssText = `font: 20px monospace; padding: 12px; color: #fff; background: ${fails.length ? '#b91c1c' : '#15803d'}`;
+</script>
+</body>
+</html>

@@ -91,6 +91,28 @@ export function fmtAge(ms) {
   return s;
 }
 
+export const LAYERS = ['precip', 'wind', 'uv', 'temp'];
+
+// Link condivisibile: #ll=lat,lon (centro) &m=lat,lon (luogo) &z=zoom &l=dato &p=luogo &t=minuti UTC.
+// Viene da fuori: solo numeri limitati e valori ammessi, il luogo è solo testo; i campi non validi si ignorano.
+export function parseShareHash(hash) {
+  const q = new URLSearchParams(hash.replace(/^#/, ''));
+  const num = k => (q.get(k)?.trim() ? Number(q.get(k)) : NaN);
+  const pair = k => {
+    const p = (q.get(k) || '').split(',');
+    if (p.length !== 2 || p.some(x => !x.trim())) return null;
+    const [lat, lon] = p.map(Number);
+    return Number.isFinite(lat) && Number.isFinite(lon) ? [clamp(lat, -85, 85), clamp(lon, -180, 180)] : null;
+  };
+  const out = { ll: pair('ll'), mark: pair('m') };
+  const z = num('z'), t = num('t');
+  if (Number.isInteger(z)) out.zoom = clamp(z, 2, 14);
+  if (LAYERS.includes(q.get('l'))) out.layer = q.get('l');
+  if (q.get('p')) out.place = q.get('p').slice(0, 120);
+  if (Number.isInteger(t)) out.t = t * MIN;
+  return out;
+}
+
 export const store = {
   get(key, fallback) {
     try { const v = localStorage.getItem(key); return v ? JSON.parse(v) : fallback; }

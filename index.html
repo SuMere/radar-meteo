@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob: https://server.arcgisonline.com https://tile.openstreetmap.org https://tilecache.rainviewer.com https://maps.dwd.de https://mesonet.agron.iastate.edu https://view.eumetsat.int https://gibs.earthdata.nasa.gov; connect-src https://api.rainviewer.com https://tilecache.rainviewer.com https://maps.dwd.de https://mesonet.agron.iastate.edu https://view.eumetsat.int https://gibs.earthdata.nasa.gov https://api.open-meteo.com https://historical-forecast-api.open-meteo.com https://archive-api.open-meteo.com https://geocoding-api.open-meteo.com; object-src 'none'; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: https://server.arcgisonline.com https://tile.openstreetmap.org https://tilecache.rainviewer.com https://maps.dwd.de https://mesonet.agron.iastate.edu https://view.eumetsat.int https://gibs.earthdata.nasa.gov; connect-src https://api.rainviewer.com https://tilecache.rainviewer.com https://maps.dwd.de https://mesonet.agron.iastate.edu https://view.eumetsat.int https://gibs.earthdata.nasa.gov https://api.open-meteo.com https://historical-forecast-api.open-meteo.com https://archive-api.open-meteo.com https://geocoding-api.open-meteo.com; object-src 'none'; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="strict-origin">
 <title>Radar Meteo</title>
 <link rel="manifest" href="manifest.webmanifest">
@@ -22,7 +22,7 @@
     <input id="search" type="search" placeholder="Cerca un luogo…" autocomplete="off" maxlength="100" aria-label="Cerca un luogo">
     <ul id="search-results" class="results" hidden></ul>
   </div>
-  <button id="btn-locate" title="Usa la mia posizione">📍</button>
+  <button id="btn-locate" title="Usa la mia posizione" aria-label="Usa la mia posizione">📍</button>
   <label class="ctl ctl-layer"><span class="ctl-label">Dato</span>
     <select id="layer" aria-label="Dato visualizzato"><option value="precip">Pioggia</option><option value="wind">Vento</option><option value="uv">Indice UV</option><option value="temp">Temperatura</option></select>
   </label>
@@ -85,17 +85,17 @@
     <div class="goto">
       <input id="goto-time" type="datetime-local" step="60" aria-label="Vai a data e ora (ora locale)" title="Vai a data e ora precise (ora locale, dal 1940 a +15 giorni)">
       <button id="btn-goto" title="Vai alla data e ora indicate (Invio)">Vai</button>
-      <button id="btn-oldest" title="Vai al dato più vecchio disponibile (1° gennaio 1940, rianalisi ERA5)">⇤</button>
+      <button id="btn-oldest" aria-label="Vai al dato più vecchio" title="Vai al dato più vecchio disponibile (1° gennaio 1940, rianalisi ERA5)">⇤</button>
     </div>
     <div class="buttons">
-      <button id="btn-month-back" class="wide-only" title="−30 giorni">−30g</button>
-      <button id="btn-day-back" title="−1 giorno">−1g</button>
-      <button id="btn-prev" title="Frame precedente (←, Maiusc+← = −1 h)">«</button>
-      <button id="btn-play" title="Riproduci (spazio)">▶</button>
-      <button id="btn-next" title="Frame successivo (→, Maiusc+→ = +1 h)">»</button>
-      <button id="btn-day-fwd" title="+1 giorno">+1g</button>
-      <button id="btn-month-fwd" class="wide-only" title="+30 giorni">+30g</button>
-      <button id="btn-loop" title="Animazione delle ultime 2 ore in loop">⟲ 2h</button>
+      <button id="btn-month-back" class="wide-only" aria-label="Indietro di 30 giorni" title="−30 giorni">−30g</button>
+      <button id="btn-day-back" aria-label="Indietro di 1 giorno" title="−1 giorno">−1g</button>
+      <button id="btn-prev" aria-label="Frame precedente" title="Frame precedente (←, Maiusc+← = −1 h)">«</button>
+      <button id="btn-play" aria-label="Riproduci" title="Riproduci (spazio)">▶</button>
+      <button id="btn-next" aria-label="Frame successivo" title="Frame successivo (→, Maiusc+→ = +1 h)">»</button>
+      <button id="btn-day-fwd" aria-label="Avanti di 1 giorno" title="+1 giorno">+1g</button>
+      <button id="btn-month-fwd" class="wide-only" aria-label="Avanti di 30 giorni" title="+30 giorni">+30g</button>
+      <button id="btn-loop" aria-label="Animazione delle ultime 2 ore" title="Animazione delle ultime 2 ore in loop">⟲ 2h</button>
       <button id="btn-live" title="Vai all'ultimo dato osservato e seguilo">● Adesso</button>
       <select id="zoom" title="Zoom della timeline (anche con rotellina, pinch o i tasti + e −)" aria-label="Zoom della timeline">
         <option value="30">1 h</option><option value="180">6 h</option><option value="720">1 g</option><option value="2160">3 g</option><option value="5040">7 g</option><option value="21600">30 g</option>

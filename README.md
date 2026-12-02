@@ -97,7 +97,7 @@ mouse) e il picco UV del giorno.
 Accanto alle condizioni al centro compare un avviso quando il modello (dati a 15 minuti) prevede
 pioggia nelle prossime 3 ore, o quando smetterà. **🔔 Avvisi pioggia** (impostazioni) chiede il
 permesso del browser solo al clic e manda una notifica locale quando la pioggia è prevista entro
-30 minuti. Non c'è nessun server push: funziona solo con l'app aperta (anche in secondo piano,
+30 minuti (anche mentre la timeline mostra il passato). Non c'è nessun server push: funziona solo con l'app aperta (anche in secondo piano,
 dove il browser lo permette). Su iPhone le notifiche richiedono l'app aggiunta alla schermata Home.
 
 ## Riepilogo previsioni
@@ -115,7 +115,8 @@ viene caricata solo se il riquadro è aperto.
 
 - **🔗 Condividi** (impostazioni): condivide o copia il link alla vista attuale. L'indirizzo
   contiene luogo, zoom, dato e (se non sei su "Adesso") l'ora, quindi anche la barra degli
-  indirizzi è sempre un link valido. I valori del link vengono controllati e limitati
+  indirizzi è sempre un link valido. Le coordinate sono arrotondate a ~100 m e la posizione del 📍
+  non viene mai inclusa come luogo. I valori del link vengono controllati e limitati
 
 - slider/timeline: trascina o clicca; la timeline mostra 30 giorni. Lo zoom va da 1 h a 30 g:
   valori pronti nel menu accanto ai pulsanti, oppure qualsiasi valore intermedio con la
@@ -137,7 +138,7 @@ viene caricata solo se il riquadro è aperto.
 
 - Nessuna installazione, nessuna dipendenza esterna a runtime: Leaflet 1.9.4 è
   incluso in `vendor/` e verificato con hash SRI.
-- Il server ascolta solo su `127.0.0.1`, serve solo i file dell'app (allowlist),
+- Il server ascolta solo su `127.0.0.1`, serve solo i file dell'app (allowlist: lo stesso elenco del service worker in `sw.js`),
   solo GET/HEAD, con header di sicurezza (CSP, nosniff, no frame, ecc.).
 - Content-Security-Policy rigida: script solo locali, connessioni solo verso
   gli host delle fonti dichiarate, niente `eval`/script inline.
@@ -152,3 +153,8 @@ viene caricata solo se il riquadro è aperto.
   ammesso, il luogo è mostrato solo come testo. L'app rifiuta di girare dentro iframe altrui.
 - Nessun account, nessuna API key, nessun dato personale inviato (la posizione
   GPS è usata solo se premi 📍, e resta nel browser).
+
+## Test
+
+Avvia un server dalla radice (`python3 -m http.server`) e apri `/test/test.html`: verde = tutti i test passati
+(link condivisibile e scelta dell'archivio Open-Meteo).

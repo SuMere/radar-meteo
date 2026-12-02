@@ -11,20 +11,23 @@ Uso:  python3 serve.py [porta]                 solo questo computer (127.0.0.1:8
 import argparse
 import http.server
 import os
+import re
 import socket
 import threading
 import webbrowser
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 
-ALLOWED = {
-    "/index.html", "/css/style.css", "/js/app.js", "/js/sources.js", "/js/rating.js", "/js/util.js",
-    "/vendor/leaflet/leaflet.js", "/vendor/leaflet/leaflet.css",
-    "/vendor/leaflet/images/layers.png", "/vendor/leaflet/images/layers-2x.png",
-    "/vendor/leaflet/images/marker-icon.png", "/vendor/leaflet/images/marker-icon-2x.png",
-    "/vendor/leaflet/images/marker-shadow.png",
-    "/manifest.webmanifest", "/sw.js", "/icon.svg", "/icon-180.png", "/icon-192.png", "/icon-512.png",
-}
+# Stessi file che il service worker mette in cache (un solo elenco, in sw.js), più sw.js stesso.
+def read_files():
+    with open(os.path.join(ROOT, "sw.js"), encoding="utf-8") as f:
+        js = f.read()
+    block = js[js.index("const FILES = ["):js.index("];", js.index("const FILES = ["))]
+    files = {"/" + f for f in re.findall(r"'([^']+)'", block) if f != "./"} | {"/sw.js"}
+    assert "/index.html" in files and all(".." not in f for f in files), "elenco FILES in sw.js non valido"
+    return files
+
+ALLOWED = read_files()
 TYPES = {".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8",
          ".js": "text/javascript; charset=utf-8", ".png": "image/png",
          ".svg": "image/svg+xml", ".webmanifest": "application/manifest+json"}
