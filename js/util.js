@@ -92,8 +92,9 @@ export function fmtAge(ms) {
 }
 
 export const LAYERS = ['precip', 'wind', 'uv', 'temp'];
+export const OVERLAYS = ['wind', 'uv', 'temp']; // dati che si possono sovrapporre a quello scelto
 
-// Link condivisibile: #ll=lat,lon (centro) &m=lat,lon (luogo) &z=zoom &l=dato &p=luogo &t=minuti UTC.
+// Link condivisibile: #ll=lat,lon (centro) &m=lat,lon (luogo) &z=zoom &l=dato &o=sovrapposizioni &p=luogo &t=minuti UTC.
 // Viene da fuori: solo numeri limitati e valori ammessi, il luogo è solo testo; i campi non validi si ignorano.
 export function parseShareHash(hash) {
   const q = new URLSearchParams(hash.replace(/^#/, ''));
@@ -108,6 +109,7 @@ export function parseShareHash(hash) {
   const z = num('z'), t = num('t');
   if (Number.isInteger(z)) out.zoom = clamp(z, 2, 14);
   if (LAYERS.includes(q.get('l'))) out.layer = q.get('l');
+  if (q.has('o')) out.overlays = OVERLAYS.filter(o => q.get('o').split(',').includes(o));
   if (q.get('p')) out.place = q.get('p').slice(0, 120);
   if (Number.isInteger(t)) out.t = t * MIN;
   return out;

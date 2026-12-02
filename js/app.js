@@ -1,7 +1,7 @@
 // Radar Meteo – applicazione principale.
 import { SOURCES, KIND_LABEL, OM_START, OM_HIST_START, omEnd, omEndpoint } from './sources.js';
 import { Rating, RATE_INTERVAL } from './rating.js';
-import { safeFetch, store, el, clamp, floorTo, fmtAge, isoZ, parseShareHash, LAYERS, MIN, HOUR, DAY } from './util.js';
+import { safeFetch, store, el, clamp, floorTo, fmtAge, isoZ, parseShareHash, LAYERS, OVERLAYS, MIN, HOUR, DAY } from './util.js';
 
 // GitHub Pages non può inviare frame-ancestors/X-Frame-Options (nel meta CSP è ignorato): niente iframe altrui.
 if (window.top !== window.self) {
@@ -34,6 +34,7 @@ const prefs = (() => {
     opacity: clamp(num(p.opacity, 0.8), 0.1, 1),
     basemap: ['dark', 'osm'].includes(p.basemap) ? p.basemap : 'light',
     layer: LAYERS.includes(p.layer) ? p.layer : 'precip',
+    overlays: Array.isArray(p.overlays) ? OVERLAYS.filter(o => p.overlays.includes(o)) : [],
     // Posizione del luogo cercato (il punto rosso): distinta dal centro, che cambia a ogni spostamento.
     mark: Array.isArray(p.mark) && p.mark.length === 2 && p.mark.every(Number.isFinite)
       ? [clamp(p.mark[0], -85, 85), clamp(p.mark[1], -180, 180)] : null,
@@ -56,6 +57,7 @@ const sharedTime = (() => {
     [prefs.lat, prefs.lon] = h.ll;
     prefs.mark = h.mark || h.ll; // link senza luogo (📍 o vecchi link): il punto va sul centro
     prefs.place = h.place || '';
+    prefs.overlays = h.overlays || []; // la vista condivisa, non le sovrapposizioni di chi apre
   }
   if (h.zoom != null) prefs.zoom = h.zoom;
   if (h.layer) prefs.layer = h.layer;
@@ -378,7 +380,7 @@ class ModelGrid {
     const d = this.data, v = prefs.layer, cfg = VARS[v];
     const idx = Math.round((ft - d.t0) / d.dt) + cfg.offset;
     if (idx < 0 || idx >= d.len) return null;
-    const arrows = v === 'wind' && !fieldAnim.enabled; // frecce statiche solo con "riduci movimento"
+    const arrows = v === 'wind' && !fieldAnims.wind.enabled; // frecce statiche solo con "riduci movimento"
     // _fits accetta la griglia su qualsiasi copia del mondo: l'immagine va spostata su quella visibile.
     const k = d.wrap ? 0 : Math.round((map.getCenter().lng - (d.w + d.e) / 2) / 360) * 360;
     const key = `om:${d.id}:${v}:${idx}:${arrows ? 'a' : ''}:${k}`;
@@ -432,7 +434,7 @@ const FIELD_STEP = 8;    // px tra i nodi della maglia
 // Velocità visiva (px per frame a 60 Hz) non lineare: anche il vento debole scorre
 // in modo percepibile (5 km/h ≈ 35 px/s, 20 km/h ≈ 85 px/s, 100 km/h ≈ 220 px/s).
 const windPx = kmh => 0.22 * Math.pow(kmh, 0.62);
-const FIELD_LAYERS = new Set(['wind', 'uv', 'temp']);
+const FIELD_LAYERS = new Set(OVERLAYS);
 const TEMP_LABEL = { dx: 96, dy: 64 }; // passo delle etichette di temperatura (px)
 function glowSprite() {
   const c = document.createElement('canvas');
@@ -619,8 +621,26 @@ class FieldAnimation {
     ctx.globalCompositeOperation = 'source-over';
   }
 }
-const fieldAnim = new FieldAnimation();
-fieldAnim.setOpacity(prefs.opacity);
+// Un canvas per dato, così vento, UV e temperature possono stare insieme (le etichette sopra a tutto).
+const fieldAnims = Object.fromEntries(OVERLAYS.map(m => [m, new FieldAnimation()]));
+const setFieldOpacity = o => Object.values(fieldAnims).forEach(a => a.setOpacity(o));
+setFieldOpacity(prefs.opacity);
+
+// Campi sopra la mappa: il dato scelto (se è vento, UV o temperatura) più le sovrapposizioni attive.
+// shortcut: con "riduci movimento" vento e UV sovrapposti non si vedono (sono animazioni), le frecce restano solo per il dato scelto.
+async function updateFields(token) {
+  const modes = new Set(prefs.overlays);
+  if (FIELD_LAYERS.has(prefs.layer)) modes.add(prefs.layer);
+  const f = byId.openmeteo.frameAt(state.t);
+  if (modes.size && f) {
+    try { await modelGrid.ensure(f.time, () => token !== updateToken); } catch { modes.clear(); }
+    if (token !== updateToken) return;
+  }
+  const d = modelGrid.data, idx = d && f ? Math.round((f.time - d.t0) / d.dt) : -1; // vento, UV e temperatura sono istantanei
+  for (const [mode, a] of Object.entries(fieldAnims)) {
+    if (modes.has(mode) && idx >= 0 && idx < d.len) a.setSource(d, idx, mode); else a.stop();
+  }
+}
 
 const modelLegend = L.control({ position: 'bottomleft' });
 let legendVar = null;
@@ -720,6 +740,7 @@ function writeHash(now = false) {
     // 3 decimali ≈ 100 m: basta per la vista e non rivela un indirizzo preciso.
     const q = new URLSearchParams({ ll: `${c.lat.toFixed(3)},${wrapLon(c.lng).toFixed(3)}`, z: map.getZoom(), l: prefs.layer });
     if (prefs.place && prefs.place !== MY_POS) { q.set('m', prefs.mark.map(v => v.toFixed(3)).join(',')); q.set('p', prefs.place); }
+    if (prefs.overlays.length) q.set('o', prefs.overlays.join(','));
     if (!state.live) q.set('t', String(Math.round(state.t / MIN)));
     try { history.replaceState(null, '', '#' + q); } catch { /* il browser limita la frequenza */ }
   };
@@ -729,7 +750,6 @@ function writeHash(now = false) {
 async function update() {
   const token = ++updateToken;
   writeHash();
-  if (!FIELD_LAYERS.has(prefs.layer)) fieldAnim.stop();
   const c = map.getCenter();
   // Vento e UV esistono solo come dato di modello.
   const cands = prefs.layer === 'precip' ? candidatesAt(state.t, c.lat, c.lng) : [];
@@ -749,23 +769,23 @@ async function update() {
   renderTimeLabel();
   renderSourceInfo();
   drawTimeline();
+  updateFields(token);
 
-  if (!pick) { frames.hide(); fieldAnim.stop(); setMapNote('Nessuna fonte con dati per questo istante e luogo.'); return; }
+  if (!pick) { frames.hide(); setMapNote('Nessuna fonte con dati per questo istante e luogo.'); return; }
   if (pick.s.id === 'openmeteo') {
     setMapNote('Carico la griglia del modello…');
     try {
       await modelGrid.ensure(pick.f.time, () => token !== updateToken);
     } catch (e) {
-      if (token === updateToken) { frames.hide(); fieldAnim.stop(); setMapNote(e.rateLimited ? e.message : 'Errore modello: ' + e.message); }
+      if (token === updateToken) { frames.hide(); setMapNote(e.rateLimited ? e.message : 'Errore modello: ' + e.message); }
       return;
     }
     if (token !== updateToken) return;
     const r = modelGrid.render(pick.f.time);
-    if (!r) { frames.hide(); fieldAnim.stop(); setMapNote('Ora fuori dalla griglia del modello.'); return; }
+    if (!r) { frames.hide(); setMapNote('Ora fuori dalla griglia del modello.'); return; }
     frames.show(r.key, () => L.imageOverlay(r.url, r.bounds, {
       pane: 'radar', interactive: false, attribution: pick.s.attribution, className: 'model-overlay',
     }));
-    if (FIELD_LAYERS.has(prefs.layer)) fieldAnim.setSource(modelGrid.data, r.idx, prefs.layer);
     setMapNote(prefs.layer === 'uv' && pick.f.time < OM_HIST_START ? `Indice UV disponibile solo dal ${fmtDate.format(OM_HIST_START)}.` : null);
     renderSourceInfo();
   } else {
@@ -1526,7 +1546,7 @@ function bindUI() {
 
   const opacity = $('opacity');
   opacity.value = String(prefs.opacity);
-  opacity.addEventListener('input', () => { prefs.opacity = Number(opacity.value); frames.setOpacity(prefs.opacity); fieldAnim.setOpacity(prefs.opacity); savePrefs(); });
+  opacity.addEventListener('input', () => { prefs.opacity = Number(opacity.value); frames.setOpacity(prefs.opacity); setFieldOpacity(prefs.opacity); savePrefs(); });
 
   const mode = $('mode');
   mode.append(el('option', { value: 'auto', text: 'Automatica (fonte migliore)' }));
@@ -1544,6 +1564,14 @@ function bindUI() {
     if (state.live) state.t = latestObservation();
     timelineLegend(); drawTimeline(); scheduleUpdate();
   });
+
+  for (const box of document.querySelectorAll('#overlays input')) {
+    box.checked = prefs.overlays.includes(box.value);
+    box.addEventListener('change', () => {
+      prefs.overlays = OVERLAYS.filter(o => o === box.value ? box.checked : prefs.overlays.includes(o));
+      savePrefs(); scheduleUpdate();
+    });
+  }
 
   const base = $('basemap');
   base.value = prefs.basemap;

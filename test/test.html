@@ -20,6 +20,8 @@ eq('limiti', parseShareHash('#ll=999,-999&z=99'), { ll: [85, -180], mark: null, 
 eq('vuoti', parseShareHash('#ll=,&m=&z=&t='), { ll: null, mark: null });
 eq('spazzatura', parseShareHash('#ll=a,b&m=1,2,3&z=1.5&l=<script>&t=1e400'), { ll: null, mark: null });
 eq('luogo lungo', parseShareHash('#p=' + 'x'.repeat(500)).place.length, 120);
+eq('sovrapposizioni', parseShareHash('#o=temp,x,wind,wind').overlays, ['wind', 'temp']);
+eq('sovrapposizioni vuote', parseShareHash('#o=').overlays, []);
 eq('hash vuoto', parseShareHash(''), { ll: null, mark: null });
 
 // Archivio Open-Meteo per epoca

@@ -92,6 +92,10 @@ per il centro della mappa, temperatura, pioggia, vento (con direzione e raffiche
 con la categoria di esposizione, il consiglio di protezione (al passaggio del
 mouse) e il picco UV del giorno.
 
+**Sopra** (impostazioni) sovrappone al dato scelto vento (particelle), temperature (valori) e indice UV
+(bagliori), per vederli insieme: per esempio la pioggia da radar con il vento e le temperature del modello.
+Il link condivisibile li include. Con "riduci movimento" vento e UV sovrapposti non vengono mostrati.
+
 ## Pioggia in arrivo
 
 Accanto alle condizioni al centro compare un avviso quando il modello (dati a 15 minuti) prevede

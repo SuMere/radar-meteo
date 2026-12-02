@@ -133,6 +133,7 @@ body.dark .goto input { color-scheme: dark; }
   .settings.open { display: flex; }
   .settings .ctl { justify-content: space-between; font-size: 14px; }
   .settings .ctl select, .settings .ctl input { flex: 0 1 60%; min-width: 0; }
+  .overlays input { flex: none; }
   /* ≥16px evita lo zoom automatico di iOS sui campi */
   input, select { font-size: 16px; }
   button, select { min-height: 36px; }
